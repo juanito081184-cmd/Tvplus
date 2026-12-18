@@ -21,20 +21,24 @@ jobs:
         run: |
           ZIP=$(ls *.zip | head -n 1)
           unzip -o "$ZIP"
-          echo "--- BORRANDO DUPLICADOS _1 ---"
           find . -name "*_1.*" -delete
-          find . -name "*_1" -delete
-          echo "--- ARCHIVOS ---"
-          ls -la
-          cat settings.gradle
-          echo "--- BUILD.GRADLE ---"
+          echo "--- BUILD.GRADLE RAIZ ---"
           cat build.gradle
-          echo "--- WRAPPER ---"
-          cat gradle/wrapper/gradle-wrapper.properties
-          PROJECT=$(find . -maxdepth 4 -name "gradlew" | head -n 1 | xargs dirname)
-          cd "$PROJECT"
-          chmod +x gradlew
-          ./gradlew assembleDebug --stacktrace
+          echo "--- BUILD.GRADLE APP ---"
+          cat app/build.gradle
+          echo "--- SETTINGS ---"
+          cat settings.gradle
+          echo "--- BORRANDO GRADLEW ROTO ---"
+          rm -f gradlew gradlew.bat
+          rm -rf gradle
+          echo "--- BAJANDO GRADLE 8.2 BUENO ---"
+          wget -q https://services.gradle.org/distributions/gradle-8.2-bin.zip
+          unzip -q gradle-8.2-bin.zip
+          ls gradle-8.2/bin/
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
+          ./gradle-8.2/bin/gradle assembleDebug --stacktrace
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
