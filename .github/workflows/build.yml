@@ -28,7 +28,6 @@ jobs:
           ZIP=$(ls -1 *.zip 2>/dev/null | head -n 1 || true)
           unzip -o -q "$ZIP"
 
-          # Borra duplicados del ZIP
           find . -type f -name "*_1.kt" -delete
           find . -type f -name "*_1.gradle" -delete
           find . -type f -name "*_1.xml" -delete
@@ -36,8 +35,18 @@ jobs:
           find . -type f -name "gradlew_1" -delete
           find . -type f -name "gradlew_1.bat" -delete
 
-          # --- REESCRIBE build.gradle raíz BIEN FORMATEADO ---
-          # Este es el que daba NullPointerException por estar en 1 línea
+          echo "=== ARBOL ==="
+          find . -type f | grep -v ".git/" | sort
+          echo ""
+          echo "=== settings.gradle ==="
+          cat settings.gradle || echo "NO EXISTE"
+          echo ""
+          echo "=== wrapper ==="
+          cat gradle/wrapper/gradle-wrapper.properties || echo "NO EXISTE"
+          echo ""
+          echo "=== AndroidManifest ==="
+          cat app/src/main/AndroidManifest.xml | head -n 60
+
           cat > build.gradle << 'EOF'
           buildscript {
               repositories {
@@ -49,7 +58,6 @@ jobs:
                   classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:1.9.22'
               }
           }
-
           allprojects {
               repositories {
                   google()
@@ -58,17 +66,14 @@ jobs:
           }
           EOF
 
-          # --- REESCRIBE app/build.gradle BIEN FORMATEADO ---
           cat > app/build.gradle << 'EOF'
           plugins {
               id 'com.android.application'
               id 'org.jetbrains.kotlin.android'
           }
-
           android {
               namespace 'com.tvplus.app'
               compileSdk 34
-
               defaultConfig {
                   applicationId 'com.tvplus.app'
                   minSdk 21
@@ -76,22 +81,18 @@ jobs:
                   versionCode 1
                   versionName '1.0'
               }
-
               buildTypes {
                   release {
                       minifyEnabled false
                   }
               }
-
               buildFeatures {
                   compose true
               }
-
               composeOptions {
                   kotlinCompilerExtensionVersion '1.5.8'
               }
           }
-
           dependencies {
               implementation 'androidx.core:core-ktx:1.12.0'
               implementation 'androidx.activity:activity-compose:1.8.2'
@@ -103,15 +104,18 @@ jobs:
           }
           EOF
 
-          echo "--- build.gradle CORREGIDO ---"
-          cat build.gradle
-          echo "--- app/build.gradle CORREGIDO ---"
-          cat app/build.gradle
-
           chmod +x gradlew || true
           ./gradlew assembleDebug --stacktrace --console=plain > build.log 2>&1 || gradle assembleDebug --stacktrace --console=plain > build.log 2>&1 || true
-          echo "--- ULTIMAS 100 LINEAS ---"
-          tail -n 100 build.log
+
+          echo "=== QUE FALLO? ==="
+          grep -n -A 25 "What went wrong" build.log | head -n 60 || true
+          echo ""
+          echo "=== CAUSED BY ==="
+          grep -n "Caused by" build.log | head -n 10 || true
+          echo ""
+          echo "=== PRIMERAS 80 LINEAS ==="
+          head -n 80 build.log
+
           ls -lh app/build/outputs/apk/debug/app-debug.apk || exit 1
 
       - name: Upload APK
