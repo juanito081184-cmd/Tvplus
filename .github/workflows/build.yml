@@ -17,19 +17,13 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: '8.9'
-
-      - name: Unzip, Configure and Build APK
+      - name: Unzip and Build APK
         run: |
           set -e
           ls -la
           ZIP=$(ls -1 *.zip 2>/dev/null | head -n 1 || true)
           if [ -z "$ZIP" ]; then
-            echo "ERROR: No se encontró ningún .zip en la raíz"
-            ls -la
+            echo "ERROR: No se encontró ningún .zip"
             exit 1
           fi
           echo "ZIP encontrado: $ZIP"
@@ -40,92 +34,24 @@ jobs:
           find . -type f -name "*_1.gradle" -print -delete
           find . -type f -name "*_1.xml" -print -delete
           find . -type f -name "*_1.properties" -print -delete
+          find . -type f -name "gradlew_1" -delete
+          find . -type f -name "gradlew_1.bat" -delete
 
-          ls -la
-          cat build.gradle || cat build.gradle.kts
-          echo "--- app/build.gradle ---"
-          cat app/build.gradle || cat app/build.gradle.kts
+          echo "--- build.gradle raíz (ORIGINAL, SIN PARCHE) ---"
+          cat build.gradle
+          echo "--- app/build.gradle (ORIGINAL, SIN PARCHE) ---"
+          cat app/build.gradle
+          echo "--- gradlew ---"
+          cat gradlew
+          ls -lh gradlew gradle/wrapper/ || true
 
-          # --- Fix Compose Compiler para Kotlin 2.0+ CORREGIDO ---
-          python3 - << 'PY'
-          import re, pathlib
-
-          root = pathlib.Path("build.gradle")
-          if not root.exists():
-              root = pathlib.Path("build.gradle.kts")
-          app = pathlib.Path("app/build.gradle")
-          if not app.exists():
-              app = pathlib.Path("app/build.gradle.kts")
-
-          text = root.read_text()
-          m = re.search(r"kotlin[^\n]{0,80}['\"](\d+\.\d+\.\d+)['\"]", text)
-          kotlin_version = m.group(1) if m else "2.0.21"
-          print(f"Kotlin detectado: {kotlin_version}")
-
-          if "kotlin.plugin.compose" not in text:
-              if "org.jetbrains.kotlin.android" in text:
-                  text = re.sub(
-                      r"(id\s+['\"]org\.jetbrains\.kotlin\.android['\"][^\n]*)",
-                      r"\1\n    id 'org.jetbrains.kotlin.plugin.compose' version '" + kotlin_version + "' apply false",
-                      text, count=1
-                  )
-              root.write_text(text)
-              print("Plugin Compose agregado en root")
-          else:
-              print("Plugin Compose ya existe en root")
-
-          atext = app.read_text()
-          if "kotlin.plugin.compose" not in atext:
-              if "org.jetbrains.kotlin.android" in atext:
-                  atext = re.sub(
-                      r"(id\s+['\"]org\.jetbrains\.kotlin\.android['\"][^\n]*)",
-                      r"\1\n    id 'org.jetbrains.kotlin.plugin.compose'",
-                      atext, count=1
-                  )
-                  print("Plugin Compose agregado en app")
-
-          # --- BORRADO POR LINEA, YA NO POR REGEX CON = ---
-          lines = []
-          skip_block = False
-          for line in atext.splitlines():
-              stripped = line.strip()
-              if stripped.startswith("composeOptions"):
-                  skip_block = True
-                  print(f"Borrando bloque: {line.strip()}")
-                  continue
-              if skip_block:
-                  print(f"Borrando dentro de composeOptions: {line.strip()}")
-                  if "}" in line:
-                      skip_block = False
-                  continue
-              if "kotlinCompilerExtensionVersion" in line:
-                  print(f"Borrando línea vieja: {line.strip()}")
-                  continue
-              lines.append(line)
-          atext = "\n".join(lines)
-
-          if "buildFeatures" not in atext:
-              atext = atext.replace(
-                  "android {",
-                  "android {\n    buildFeatures {\n        compose true\n    }",
-                  1
-              )
-          elif "compose true" not in atext and "compose = true" not in atext:
-              atext = re.sub(
-                  r"(buildFeatures\s*\{)",
-                  r"\1\n        compose true",
-                  atext, count=1
-              )
-          app.write_text(atext)
-          print("Parche de Compose aplicado")
-          print("¿Quedó kotlinCompilerExtensionVersion? ", "kotlinCompilerExtensionVersion" in app.read_text())
-          print("¿Quedó composeOptions? ", "composeOptions" in app.read_text())
-          print("--- app/build.gradle final ---")
-          print(app.read_text()[:3000])
-          PY
-
-          chmod +x gradlew
-          ./gradlew assembleDebug --stacktrace
+          chmod +x gradlew || true
+          # Tu gradlew pesa solo 184 bytes, es un stub, usamos gradle directo
+          # Si tu gradlew sí funciona, usa la primera línea, si no la segunda
+          ./gradlew assembleDebug --stacktrace --console=plain > build.log 2>&1 || gradle assembleDebug --stacktrace --console=plain > build.log 2>&1 || true
+          echo "--- ULTIMAS 150 LINEAS ---"
+          tail -n 150 build.log
+          ls -lh app/build/outputs/apk/debug/app-debug.apk || exit 1
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
