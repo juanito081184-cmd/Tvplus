@@ -46,7 +46,7 @@ jobs:
           echo "--- app/build.gradle ---"
           cat app/build.gradle || cat app/build.gradle.kts
 
-          # --- Fix Compose Compiler para Kotlin 2.0+ ---
+          # --- Fix Compose Compiler para Kotlin 2.0+ CORREGIDO ---
           python3 - << 'PY'
           import re, pathlib
 
@@ -70,6 +70,9 @@ jobs:
                       text, count=1
                   )
               root.write_text(text)
+              print("Plugin Compose agregado en root")
+          else:
+              print("Plugin Compose ya existe en root")
 
           atext = app.read_text()
           if "kotlin.plugin.compose" not in atext:
@@ -79,8 +82,28 @@ jobs:
                       r"\1\n    id 'org.jetbrains.kotlin.plugin.compose'",
                       atext, count=1
                   )
-          atext = re.sub(r"composeOptions\s*\{[^}]*\}", "", atext, flags=re.DOTALL)
-          atext = re.sub(r"kotlinCompilerExtensionVersion\s*=\s*['\"][^'\"]+['\"]\n?", "", atext)
+                  print("Plugin Compose agregado en app")
+
+          # --- BORRADO POR LINEA, YA NO POR REGEX CON = ---
+          lines = []
+          skip_block = False
+          for line in atext.splitlines():
+              stripped = line.strip()
+              if stripped.startswith("composeOptions"):
+                  skip_block = True
+                  print(f"Borrando bloque: {line.strip()}")
+                  continue
+              if skip_block:
+                  print(f"Borrando dentro de composeOptions: {line.strip()}")
+                  if "}" in line:
+                      skip_block = False
+                  continue
+              if "kotlinCompilerExtensionVersion" in line:
+                  print(f"Borrando línea vieja: {line.strip()}")
+                  continue
+              lines.append(line)
+          atext = "\n".join(lines)
+
           if "buildFeatures" not in atext:
               atext = atext.replace(
                   "android {",
@@ -95,6 +118,10 @@ jobs:
               )
           app.write_text(atext)
           print("Parche de Compose aplicado")
+          print("¿Quedó kotlinCompilerExtensionVersion? ", "kotlinCompilerExtensionVersion" in app.read_text())
+          print("¿Quedó composeOptions? ", "composeOptions" in app.read_text())
+          print("--- app/build.gradle final ---")
+          print(app.read_text()[:3000])
           PY
 
           chmod +x gradlew
