@@ -59,4 +59,5 @@ jobs:
           rm -f gradlew gradlew.bat
           rm -rf gradle
           wget -q
+
 gradle wrapper --gradle-version 8.7
