@@ -17,20 +17,37 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
-      - name: Unzip and Build APK
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Unzip, Configure and Build APK
         run: |
-          ZIP=$(ls *.zip | head -n 1)
+          set -e
+          ZIP=$(ls -1 *.zip | head -n 1)
           unzip -o "$ZIP"
           find . -name "*_1.*" -delete
-          echo "--- ARREGLANDO GRADLE.PROPERTIES ---"
+
+          # Si el ZIP venía dentro de una carpeta raíz única, mover su contenido aquí
+          if [ ! -d "app" ]; then
+            SUBDIR=$(find . -maxdepth 2 -type d -name "app" | head -n 1 | xargs -r dirname)
+            if [ -n "$SUBDIR" ] && [ "$SUBDIR" != "." ]; then
+              cp -rn "$SUBDIR"/* .
+              rm -rf "$SUBDIR"
+            fi
+          fi
+
+          # Evitar conflicto si el ZIP traía archivos Kotlin DSL (.kts)
+          rm -f build.gradle.kts settings.gradle.kts
+
           cat > gradle.properties <<'EOF'
           android.useAndroidX=true
           android.enableJetifier=true
           kotlin.code.style=official
           org.gradle.jvmargs=-Xmx2g -Dfile.encoding=UTF-8
           EOF
-          cat gradle.properties
-          echo "--- ARREGLANDO BUILD.GRADLE RAIZ ---"
+
           cat > build.gradle <<'EOF'
           plugins {
               id 'com.android.application' version '8.7.3' apply false
@@ -38,6 +55,7 @@ jobs:
               id 'org.jetbrains.kotlin.android' version '2.0.21' apply false
           }
           EOF
+
           cat > settings.gradle <<'EOF'
           pluginManagement {
               repositories {
@@ -56,4 +74,11 @@ jobs:
           rootProject.name = "TVPlus"
           include ':app'
           EOF
-          
+
+          gradle assembleDebug --stacktrace
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: TVPlus-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
