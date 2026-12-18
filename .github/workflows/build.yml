@@ -44,6 +44,7 @@ jobs:
               id 'com.android.application' version '8.7.3' apply false
               id 'com.android.library' version '8.7.3' apply false
               id 'org.jetbrains.kotlin.android' version '2.0.21' apply false
+              id 'org.jetbrains.kotlin.plugin.compose' version '2.0.21' apply false
           }
           EOF
 
@@ -66,4 +67,23 @@ jobs:
           include ':app'
           EOF
 
-          gradle assembleDebug --no-daemon --stacktrace --console=plain
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+
+          p = Path("app/build.gradle")
+          text = p.read_text(encoding="utf-8")
+
+          if "org.jetbrains.kotlin.plugin.compose" not in text:
+              text = re.sub(
+                  r"(plugins\s*\{)",
+                  r"\1\n    id 'org.jetbrains.kotlin.plugin.compose'",
+                  text,
+                  count=1,
+              )
+
+          text = re.sub(r"\s*composeOptions\s*\{[^}]*\}", "", text)
+          p.write_text(text, encoding="utf-8")
+          PY
+
+          gradle assembleDebug --no-daemon --console=plain
