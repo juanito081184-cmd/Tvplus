@@ -22,21 +22,41 @@ jobs:
           ZIP=$(ls *.zip | head -n 1)
           unzip -o "$ZIP"
           find . -name "*_1.*" -delete
-          echo "--- BUILD.GRADLE RAIZ ---"
-          cat build.gradle
-          echo "--- BUILD.GRADLE APP ---"
+          echo "--- APP BUILD.GRADLE ANTES ---"
           cat app/build.gradle
-          echo "--- SETTINGS ---"
+          echo "--- ARREGLANDO BUILD.GRADLE RAIZ ---"
+          cat > build.gradle <<'EOF'
+          plugins {
+              id 'com.android.application' version '8.2.0' apply false
+              id 'com.android.library' version '8.2.0' apply false
+              id 'org.jetbrains.kotlin.android' version '1.9.22' apply false
+          }
+          EOF
+          cat build.gradle
+          echo "--- ARREGLANDO SETTINGS.GRADLE ---"
+          cat > settings.gradle <<'EOF'
+          pluginManagement {
+              repositories {
+                  google()
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+          dependencyResolutionManagement {
+              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+          rootProject.name = "TVPlus"
+          include ':app'
+          EOF
           cat settings.gradle
-          echo "--- BORRANDO GRADLEW ROTO ---"
           rm -f gradlew gradlew.bat
           rm -rf gradle
-          echo "--- BAJANDO GRADLE 8.2 BUENO ---"
           wget -q https://services.gradle.org/distributions/gradle-8.2-bin.zip
           unzip -q gradle-8.2-bin.zip
-          ls gradle-8.2/bin/
-          echo "ANDROID_HOME=$ANDROID_HOME"
-          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
           ./gradle-8.2/bin/gradle assembleDebug --stacktrace
 
