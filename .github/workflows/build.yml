@@ -26,59 +26,103 @@ jobs:
         run: |
           set -e
           ZIP=$(ls -1 *.zip | head -n 1)
-          unzip -o "$ZIP"
-          find . -name "*_1.*" -delete
+          echo "ZIP encontrado: $ZIP"
+
+          # Descomprime sobrescribiendo
+          unzip -o -q "$ZIP"
+
+          # Borra duplicados que vienen DENTRO del ZIP
+          # Solo en código y gradle, para no borrar algo legítimo
+          find . -path ./build -prune -o -type f -name "*_1.kt" -print -delete
+          find . -path ./build -prune -o -type f -name "*_1.gradle" -print -delete
+          find . -path ./build -prune -o -type f -name "*_1.xml" -print -delete
+          find . -path ./build -prune -o -type f -name "*_1.properties" -print -delete
+
+          # Verificación: si sigue habiendo duplicados, falla aquí con mensaje claro
+          if find app/src -name "*_1.kt" | grep -q .; then
+            echo "ERROR: Siguen existiendo archivos _1.kt duplicados"
+            find app/src -name "*_1.kt"
+            exit 1
+          fi
+
+          ls -la
+          cat build.gradle || cat build.gradle.kts
+          echo "--- app/build.gradle ---"
+          cat app/build.gradle || cat app/build.gradle.kts
 
           # --- Fix Compose Compiler para Kotlin 2.0+ ---
           python3 - << 'PY'
           import re, pathlib
 
           root = pathlib.Path("build.gradle")
+          if not root.exists():
+              root = pathlib.Path("build.gradle.kts")
           app = pathlib.Path("app/build.gradle")
+          if not app.exists():
+              app = pathlib.Path("app/build.gradle.kts")
 
-          # 1. Detectar la versión de Kotlin que ya usa el proyecto
           text = root.read_text()
-          m = re.search(r"org\.jetbrains\.kotlin\.android['\"]?\s+version\s+['\"]([^'\"]+)['\"]", text)
-          if not m:
-              m = re.search(r"kotlin.*version\s*=\s*['\"]([^'\"]+)['\"]", text)
+          # Busca Kotlin en cualquier sintaxis: '2.0.21', "2.0.21", version = "2.0.21", etc.
+          m = re.search(r"kotlin[^\n]{0,80}['\"](\d+\.\d+\.\d+)['\"]", text)
           kotlin_version = m.group(1) if m else "2.0.21"
           print(f"Kotlin detectado: {kotlin_version}")
 
-          # 2. Agregar plugin de Compose en build.gradle raíz
-          if "org.jetbrains.kotlin.plugin.compose" not in text:
-              text = text.replace(
-                  "id 'org.jetbrains.kotlin.android'",
-                  f"id 'org.jetbrains.kotlin.android'\n    id 'org.jetbrains.kotlin.plugin.compose' version '{kotlin_version}' apply false"
-              )
-              text = text.replace(
-                  'id "org.jetbrains.kotlin.android"',
-                  f'id "org.jetbrains.kotlin.android"\n    id "org.jetbrains.kotlin.plugin.compose" version "{kotlin_version}" apply false'
-              )
+          # 1. Plugin de Compose en build.gradle raíz
+          if "kotlin.plugin.compose" not in text:
+              # Intenta Groovy: id '...'
+              if "org.jetbrains.kotlin.android" in text:
+                  text = re.sub(
+                      r"(id\s+['\"]org\.jetbrains\.kotlin\.android['\"][^\n]*)",
+                      r"\1\n    id 'org.jetbrains.kotlin.plugin.compose' version '" + kotlin_version + "' apply false",
+                      text, count=1
+                  )
+              else:
+                  print("ADVERTENCIA: no se encontró plugin kotlin.android en root, no se pudo parchear")
               root.write_text(text)
+          else:
+              print("Plugin Compose ya existe en root, no se duplica")
 
-          # 3. Agregar plugin en app/build.gradle
+          # 2. Plugin en app/build.gradle
           atext = app.read_text()
-          if "org.jetbrains.kotlin.plugin.compose" not in atext:
+          if "kotlin.plugin.compose" not in atext:
+              if "org.jetbrains.kotlin.android" in atext:
+                  atext = re.sub(
+                      r"(id\s+['\"]org\.jetbrains\.kotlin\.android['\"][^\n]*)",
+                      r"\1\n    id 'org.jetbrains.kotlin.plugin.compose'",
+                      atext, count=1
+                  )
+              else:
+                  print("ADVERTENCIA: no se encontró plugin kotlin.android en app")
+          # 3. Quita lo viejo que rompe con Kotlin 2.0+
+          # composeOptions { ... } y kotlinCompilerExtensionVersion
+          atext = re.sub(r"composeOptions\s*\{[^}]*\}", "", atext, flags=re.DOTALL)
+          atext = re.sub(r"kotlinCompilerExtensionVersion\s*=\s*['\"][^'\"]+['\"]\n?", "", atext)
+          # 4. Asegura buildFeatures compose = true
+          if "buildFeatures" not in atext:
               atext = atext.replace(
-                  "id 'org.jetbrains.kotlin.android'",
-                  "id 'org.jetbrains.kotlin.android'\n    id 'org.jetbrains.kotlin.plugin.compose'"
+                  "android {",
+                  "android {\n    buildFeatures {\n        compose true\n    }",
+                  1
               )
-              atext = atext.replace(
-                  'id "org.jetbrains.kotlin.android"',
-                  'id "org.jetbrains.kotlin.android"\n    id "org.jetbrains.kotlin.plugin.compose"'
+          elif "compose true" not in atext and "compose = true" not in atext:
+              atext = re.sub(
+                  r"(buildFeatures\s*\{)",
+                  r"\1\n        compose true",
+                  atext, count=1
               )
-              # Quitar el método viejo si existe
-              atext = re.sub(r"composeOptions\s*\{[^}]*\}", "", atext)
-              app.write_text(atext)
-
+          app.write_text(atext)
           print("Parche de Compose aplicado")
+          print("--- app/build.gradle final ---")
+          print(atext[:2000])
           PY
 
           chmod +x gradlew
           ./gradlew assembleDebug --stacktrace
 
       - name: Upload APK
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: TvPlus-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
