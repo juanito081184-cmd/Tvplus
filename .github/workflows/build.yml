@@ -29,56 +29,56 @@ jobs:
           unzip -o "$ZIP"
           find . -name "*_1.*" -delete
 
-          # Si el ZIP venía dentro de una carpeta raíz única, mover su contenido aquí
-          if [ ! -d "app" ]; then
-            SUBDIR=$(find . -maxdepth 2 -type d -name "app" | head -n 1 | xargs -r dirname)
-            if [ -n "$SUBDIR" ] && [ "$SUBDIR" != "." ]; then
-              cp -rn "$SUBDIR"/* .
-              rm -rf "$SUBDIR"
-            fi
-          fi
+          # --- Fix Compose Compiler para Kotlin 2.0+ ---
+          python3 - << 'PY'
+          import re, pathlib
 
-          # Evitar conflicto si el ZIP traía archivos Kotlin DSL (.kts)
-          rm -f build.gradle.kts settings.gradle.kts
+          root = pathlib.Path("build.gradle")
+          app = pathlib.Path("app/build.gradle")
 
-          cat > gradle.properties <<'EOF'
-          android.useAndroidX=true
-          android.enableJetifier=true
-          kotlin.code.style=official
-          org.gradle.jvmargs=-Xmx2g -Dfile.encoding=UTF-8
-          EOF
+          # 1. Detectar la versión de Kotlin que ya usa el proyecto
+          text = root.read_text()
+          m = re.search(r"org\.jetbrains\.kotlin\.android['\"]?\s+version\s+['\"]([^'\"]+)['\"]", text)
+          if not m:
+              m = re.search(r"kotlin.*version\s*=\s*['\"]([^'\"]+)['\"]", text)
+          kotlin_version = m.group(1) if m else "2.0.21"
+          print(f"Kotlin detectado: {kotlin_version}")
 
-          cat > build.gradle <<'EOF'
-          plugins {
-              id 'com.android.application' version '8.7.3' apply false
-              id 'com.android.library' version '8.7.3' apply false
-              id 'org.jetbrains.kotlin.android' version '2.0.21' apply false
-          }
-          EOF
+          # 2. Agregar plugin de Compose en build.gradle raíz
+          if "org.jetbrains.kotlin.plugin.compose" not in text:
+              text = text.replace(
+                  "id 'org.jetbrains.kotlin.android'",
+                  f"id 'org.jetbrains.kotlin.android'\n    id 'org.jetbrains.kotlin.plugin.compose' version '{kotlin_version}' apply false"
+              )
+              text = text.replace(
+                  'id "org.jetbrains.kotlin.android"',
+                  f'id "org.jetbrains.kotlin.android"\n    id "org.jetbrains.kotlin.plugin.compose" version "{kotlin_version}" apply false'
+              )
+              root.write_text(text)
 
-          cat > settings.gradle <<'EOF'
-          pluginManagement {
-              repositories {
-                  google()
-                  mavenCentral()
-                  gradlePluginPortal()
-              }
-          }
-          dependencyResolutionManagement {
-              repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
-              repositories {
-                  google()
-                  mavenCentral()
-              }
-          }
-          rootProject.name = "TVPlus"
-          include ':app'
-          EOF
+          # 3. Agregar plugin en app/build.gradle
+          atext = app.read_text()
+          if "org.jetbrains.kotlin.plugin.compose" not in atext:
+              atext = atext.replace(
+                  "id 'org.jetbrains.kotlin.android'",
+                  "id 'org.jetbrains.kotlin.android'\n    id 'org.jetbrains.kotlin.plugin.compose'"
+              )
+              atext = atext.replace(
+                  'id "org.jetbrains.kotlin.android"',
+                  'id "org.jetbrains.kotlin.android"\n    id "org.jetbrains.kotlin.plugin.compose"'
+              )
+              # Quitar el método viejo si existe
+              atext = re.sub(r"composeOptions\s*\{[^}]*\}", "", atext)
+              app.write_text(atext)
 
-          gradle assembleDebug --stacktrace
+          print("Parche de Compose aplicado")
+          PY
+
+          chmod +x gradlew
+          ./gradlew assembleDebug --stacktrace
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: TVPlus-debug-apk
-          path: app/build/outputs/apk/debug/*.apk
+          name: TvPlus-debug-apk
+          path: app/build/outputs/apk/debug/app-debug.apk
