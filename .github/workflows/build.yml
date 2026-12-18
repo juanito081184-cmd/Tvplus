@@ -22,18 +22,22 @@ jobs:
           ZIP=$(ls *.zip | head -n 1)
           unzip -o "$ZIP"
           find . -name "*_1.*" -delete
-          echo "--- APP BUILD.GRADLE ANTES ---"
-          cat app/build.gradle
+          echo "--- ARREGLANDO GRADLE.PROPERTIES ---"
+          cat > gradle.properties <<'EOF'
+          android.useAndroidX=true
+          android.enableJetifier=true
+          kotlin.code.style=official
+          org.gradle.jvmargs=-Xmx2g -Dfile.encoding=UTF-8
+          EOF
+          cat gradle.properties
           echo "--- ARREGLANDO BUILD.GRADLE RAIZ ---"
           cat > build.gradle <<'EOF'
           plugins {
-              id 'com.android.application' version '8.2.0' apply false
-              id 'com.android.library' version '8.2.0' apply false
-              id 'org.jetbrains.kotlin.android' version '1.9.22' apply false
+              id 'com.android.application' version '8.7.3' apply false
+              id 'com.android.library' version '8.7.3' apply false
+              id 'org.jetbrains.kotlin.android' version '2.0.21' apply false
           }
           EOF
-          cat build.gradle
-          echo "--- ARREGLANDO SETTINGS.GRADLE ---"
           cat > settings.gradle <<'EOF'
           pluginManagement {
               repositories {
@@ -52,16 +56,6 @@ jobs:
           rootProject.name = "TVPlus"
           include ':app'
           EOF
-          cat settings.gradle
           rm -f gradlew gradlew.bat
           rm -rf gradle
-          wget -q https://services.gradle.org/distributions/gradle-8.2-bin.zip
-          unzip -q gradle-8.2-bin.zip
-          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses || true
-          ./gradle-8.2/bin/gradle assembleDebug --stacktrace
-
-      - name: Upload APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: TVPlus-APK
-          path: "**/app/build/outputs/apk/debug/app-debug.apk"
+          wget -q
