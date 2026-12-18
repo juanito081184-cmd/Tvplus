@@ -17,40 +17,101 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
+      - name: Setup Gradle 8.2
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.2'
+
       - name: Unzip and Build APK
         run: |
           set -e
-          ls -la
           ZIP=$(ls -1 *.zip 2>/dev/null | head -n 1 || true)
-          if [ -z "$ZIP" ]; then
-            echo "ERROR: No se encontró ningún .zip"
-            exit 1
-          fi
-          echo "ZIP encontrado: $ZIP"
           unzip -o -q "$ZIP"
 
-          # Borra duplicados que vienen DENTRO del ZIP
-          find . -type f -name "*_1.kt" -print -delete
-          find . -type f -name "*_1.gradle" -print -delete
-          find . -type f -name "*_1.xml" -print -delete
-          find . -type f -name "*_1.properties" -print -delete
+          # Borra duplicados del ZIP
+          find . -type f -name "*_1.kt" -delete
+          find . -type f -name "*_1.gradle" -delete
+          find . -type f -name "*_1.xml" -delete
+          find . -type f -name "*_1.properties" -delete
           find . -type f -name "gradlew_1" -delete
           find . -type f -name "gradlew_1.bat" -delete
 
-          echo "--- build.gradle raíz (ORIGINAL, SIN PARCHE) ---"
+          # --- REESCRIBE build.gradle raíz BIEN FORMATEADO ---
+          # Este es el que daba NullPointerException por estar en 1 línea
+          cat > build.gradle << 'EOF'
+          buildscript {
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+              dependencies {
+                  classpath 'com.android.tools.build:gradle:8.2.2'
+                  classpath 'org.jetbrains.kotlin:kotlin-gradle-plugin:1.9.22'
+              }
+          }
+
+          allprojects {
+              repositories {
+                  google()
+                  mavenCentral()
+              }
+          }
+          EOF
+
+          # --- REESCRIBE app/build.gradle BIEN FORMATEADO ---
+          cat > app/build.gradle << 'EOF'
+          plugins {
+              id 'com.android.application'
+              id 'org.jetbrains.kotlin.android'
+          }
+
+          android {
+              namespace 'com.tvplus.app'
+              compileSdk 34
+
+              defaultConfig {
+                  applicationId 'com.tvplus.app'
+                  minSdk 21
+                  targetSdk 34
+                  versionCode 1
+                  versionName '1.0'
+              }
+
+              buildTypes {
+                  release {
+                      minifyEnabled false
+                  }
+              }
+
+              buildFeatures {
+                  compose true
+              }
+
+              composeOptions {
+                  kotlinCompilerExtensionVersion '1.5.8'
+              }
+          }
+
+          dependencies {
+              implementation 'androidx.core:core-ktx:1.12.0'
+              implementation 'androidx.activity:activity-compose:1.8.2'
+              implementation 'androidx.tv:tv-foundation:1.0.0-alpha10'
+              implementation 'androidx.tv:tv-material:1.0.0-alpha10'
+              implementation 'com.squareup.okhttp3:okhttp:4.12.0'
+              implementation 'com.squareup.retrofit2:retrofit:2.9.0'
+              implementation 'com.squareup.retrofit2:converter-gson:2.9.0'
+          }
+          EOF
+
+          echo "--- build.gradle CORREGIDO ---"
           cat build.gradle
-          echo "--- app/build.gradle (ORIGINAL, SIN PARCHE) ---"
+          echo "--- app/build.gradle CORREGIDO ---"
           cat app/build.gradle
-          echo "--- gradlew ---"
-          cat gradlew
-          ls -lh gradlew gradle/wrapper/ || true
 
           chmod +x gradlew || true
-          # Tu gradlew pesa solo 184 bytes, es un stub, usamos gradle directo
-          # Si tu gradlew sí funciona, usa la primera línea, si no la segunda
           ./gradlew assembleDebug --stacktrace --console=plain > build.log 2>&1 || gradle assembleDebug --stacktrace --console=plain > build.log 2>&1 || true
-          echo "--- ULTIMAS 150 LINEAS ---"
-          tail -n 150 build.log
+          echo "--- ULTIMAS 100 LINEAS ---"
+          tail -n 100 build.log
           ls -lh app/build/outputs/apk/debug/app-debug.apk || exit 1
 
       - name: Upload APK
