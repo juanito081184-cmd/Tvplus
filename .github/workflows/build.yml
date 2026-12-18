@@ -19,13 +19,19 @@ jobs:
 
       - name: Unzip and Build APK
         run: |
-          ls -la
           ZIP=$(ls *.zip | head -n 1)
-          echo "ZIP: $ZIP"
           unzip -o "$ZIP"
+          echo "--- BORRANDO DUPLICADOS _1 ---"
+          find . -name "*_1.*" -delete
+          find . -name "*_1" -delete
+          echo "--- ARCHIVOS ---"
           ls -la
+          cat settings.gradle
+          echo "--- BUILD.GRADLE ---"
+          cat build.gradle
+          echo "--- WRAPPER ---"
+          cat gradle/wrapper/gradle-wrapper.properties
           PROJECT=$(find . -maxdepth 4 -name "gradlew" | head -n 1 | xargs dirname)
-          echo "PROJECT: $PROJECT"
           cd "$PROJECT"
           chmod +x gradlew
           ./gradlew assembleDebug --stacktrace
